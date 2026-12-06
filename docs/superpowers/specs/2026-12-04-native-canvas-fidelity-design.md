@@ -136,5 +136,5 @@ The work, as one coordinated change to the canvas render + tile CSS/markup:
   bars) in the sidebar; library browser intact.
 - Live-write, follow-device, undo/redo, snapshots, Save, adjective-search all
   still work; the preset round-trips cleanly (view change only).
-- Each stage ships as a core release, HW-smoke-validated on the owner's XL; the
-  plugin pin + skill docs bump after each core release.
+- Ships as one core release, HW-smoke-validated on the owner's XL; the plugin
+  pin + skill docs bump follows that release.
