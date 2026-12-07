@@ -33,7 +33,7 @@ the whole-library sync that existed only to enforce it.
 
 The engine is the `helixgen` CLI, installed as an isolated uv tool (the
 `setup` skill's step 0 provisions it: `uv tool install
-'helixgen[device]==0.107.0'`). If `helixgen` isn't found or errors with a
+'helixgen[device]==0.108.0'`). If `helixgen` isn't found or errors with a
 traceback, run the setup skill's step 0 — do not improvise an install; if a
 stale `helixgen` shadows the uv tool on PATH, invoke
 `"$(NO_COLOR=1 uv tool dir --bin)/helixgen"` by absolute path (`NO_COLOR=1`
@@ -461,6 +461,19 @@ identical bytes), so:
 
 Don't treat a dropped connection as a tone failure or start diagnosing the
 protocol — re-run first, reboot second.
+
+**Connect-time retry is also automatic** (engine ≥ 0.108.0): a transient
+*timeout* while opening the connection is retried with backoff before a verb
+gives up, so the "it was back a second later" drop usually never surfaces.
+Defaults — 4 tries, 0.5→4.0 s backoff — are sane; **leave them alone**. They
+are tunable only if you need to: `connect_retry` in `~/.helixgen/preferences.json`
+(`attempts`, `base_delay`, `max_delay`) or `HELIXGEN_CONNECT_RETRY_ATTEMPTS` /
+`_BASE_DELAY` / `_MAX_DELAY`. **Reach for these only when retries are visibly
+failing** — and if they keep timing out, the problem isn't transient (device
+off, wrong IP, Remote Access disabled, or the macOS Local-Network block above):
+reboot or fix the cause, don't raise the count. A *refused* or Local-Network
+error is not retried at all (it's deterministic), so bumping `attempts` does
+nothing for those.
 
 ## When to use
 
@@ -1504,7 +1517,7 @@ under the tone's exact hash), so **you normally do nothing**. Two caveats:
   install it alongside device first:
 
   ```bash
-  uv tool install --force 'helixgen[device,linkkey]==0.107.0'
+  uv tool install --force 'helixgen[device,linkkey]==0.108.0'
   helixgen device link-key          # follow the printed prompt; import one IR
   ```
 
@@ -1591,7 +1604,7 @@ Tightly:
 | cab silent / "No Model" after sync | referenced IR not in local `mapping.json` | `helixgen register-irs` the WAV, then re-sync (or import in HX Edit) |
 | sync fails partway / device stops responding | the Stadium's flaky network stack dropped the connection | **re-run** the same sync (idempotent); if it persists, **reboot the Helix**, then re-run |
 | `device setlist add` raises a name-collision error | the tone's `meta.name` is already registered to a **different** `.hsp` file (unique-name rule) — NOT triggered by adding the same tone to another setlist | rename one tone, or point at the already-registered file |
-| `helixgen: command not found` / `ModuleNotFoundError` traceback | the CLI isn't provisioned, or a stale install shadows the uv tool on PATH | run the `setup` skill's step 0 (`uv tool install 'helixgen[device]==0.107.0'`), or invoke `"$(NO_COLOR=1 uv tool dir --bin)/helixgen"` (or `~/.local/bin/helixgen`) by absolute path |
+| `helixgen: command not found` / `ModuleNotFoundError` traceback | the CLI isn't provisioned, or a stale install shadows the uv tool on PATH | run the `setup` skill's step 0 (`uv tool install 'helixgen[device]==0.108.0'`), or invoke `"$(NO_COLOR=1 uv tool dir --bin)/helixgen"` (or `~/.local/bin/helixgen`) by absolute path |
 | a mutating verb waits ~30 s then exits non-zero naming a lock **holder** (label / pid / host / age) | another helixgen process or agent on this machine holds that scope's advisory lease | wait and retry, or coordinate with whatever the label names — do **NOT** reach for `--no-lock` (see **Device locks** above) |
 
 ## Common Mistakes
