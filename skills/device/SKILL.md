@@ -33,7 +33,7 @@ the whole-library sync that existed only to enforce it.
 
 The engine is the `helixgen` CLI, installed as an isolated uv tool (the
 `setup` skill's step 0 provisions it: `uv tool install
-'helixgen[device]==0.108.0'`). If `helixgen` isn't found or errors with a
+'helixgen[device]==0.109.0'`). If `helixgen` isn't found or errors with a
 traceback, run the setup skill's step 0 — do not improvise an install; if a
 stale `helixgen` shadows the uv tool on PATH, invoke
 `"$(NO_COLOR=1 uv tool dir --bin)/helixgen"` by absolute path (`NO_COLOR=1`
@@ -741,6 +741,41 @@ preset, then verifies each file's MD5 against its hash; the device's IR listing
 cache is known to go stale (#38), so listing alone would silently under-collect.
 Anything that can't be pulled or fails verification is reported in
 `irs.missing[]` with a reason — never silently dropped.
+
+### Snapshot + restore Global Settings — the "put my levels back" verbs (0.109.0)
+
+Separate from `device backup` (which photographs presets / IRs / setlists):
+these snapshot a set of **Global Settings** to a named local file and reapply
+them later — for a setting knocked out of place, the usual one being **output
+levels** bumped by accident (e.g. at practice).
+
+```bash
+helixgen device settings save <name>                # default capture: output levels
+helixgen device settings restore <name> --dry-run   # preview the diff, write nothing
+helixgen device settings restore <name>             # apply only the keys that differ
+```
+
+- **`save`** captures the chosen `global.*` keys to
+  `~/.helixgen/settings-snapshots/<name>.json` (override the dir with
+  `$HELIXGEN_SETTINGS_SNAPSHOTS` or `--dir`). The **default set is the output
+  levels** `global.out.level.{qtr,xlr,spdif}`; `--keys` picks an explicit set,
+  `--all` grabs every readable key. Read-only on the device, no lock. A key the
+  firmware can't read is skipped with a warning — the file is never half-written.
+- **`restore`** reads each saved key's live value and writes back **only the
+  keys that differ**. It writes to the device (takes the `globals` lock), so
+  **run `--dry-run` first and show the user the diff** before applying. `--only
+  <key>` restores a subset (e.g. just the XLR level). A saved key the current
+  firmware doesn't define is skipped with a warning; a rejected write is a
+  per-key error that doesn't abort the rest; a connection lost mid-restore stops
+  with an **incomplete** report and a nonzero exit (never a silent half-restore)
+  — if that happens, just re-run, it reapplies only what still differs.
+
+**What it can NOT cover — be honest with the user:** the **phones / headphone
+level has no `global.*` key** (it's the physical Volume knob), so this does
+*not* reset headphone volume. Neither the Matrix-Mixer / USB-in-from-computer
+level nor Global EQ round-trips (write path unproven / write-only). "Reset my
+levels" here means the three hardware **output** levels (1/4", XLR, S/PDIF) — if
+what the user bumped was headphone volume, tell them this can't restore it.
 
 ### Naming a setlist
 
@@ -1517,7 +1552,7 @@ under the tone's exact hash), so **you normally do nothing**. Two caveats:
   install it alongside device first:
 
   ```bash
-  uv tool install --force 'helixgen[device,linkkey]==0.108.0'
+  uv tool install --force 'helixgen[device,linkkey]==0.109.0'
   helixgen device link-key          # follow the printed prompt; import one IR
   ```
 
@@ -1604,7 +1639,7 @@ Tightly:
 | cab silent / "No Model" after sync | referenced IR not in local `mapping.json` | `helixgen register-irs` the WAV, then re-sync (or import in HX Edit) |
 | sync fails partway / device stops responding | the Stadium's flaky network stack dropped the connection | **re-run** the same sync (idempotent); if it persists, **reboot the Helix**, then re-run |
 | `device setlist add` raises a name-collision error | the tone's `meta.name` is already registered to a **different** `.hsp` file (unique-name rule) — NOT triggered by adding the same tone to another setlist | rename one tone, or point at the already-registered file |
-| `helixgen: command not found` / `ModuleNotFoundError` traceback | the CLI isn't provisioned, or a stale install shadows the uv tool on PATH | run the `setup` skill's step 0 (`uv tool install 'helixgen[device]==0.108.0'`), or invoke `"$(NO_COLOR=1 uv tool dir --bin)/helixgen"` (or `~/.local/bin/helixgen`) by absolute path |
+| `helixgen: command not found` / `ModuleNotFoundError` traceback | the CLI isn't provisioned, or a stale install shadows the uv tool on PATH | run the `setup` skill's step 0 (`uv tool install 'helixgen[device]==0.109.0'`), or invoke `"$(NO_COLOR=1 uv tool dir --bin)/helixgen"` (or `~/.local/bin/helixgen`) by absolute path |
 | a mutating verb waits ~30 s then exits non-zero naming a lock **holder** (label / pid / host / age) | another helixgen process or agent on this machine holds that scope's advisory lease | wait and retry, or coordinate with whatever the label names — do **NOT** reach for `--no-lock` (see **Device locks** above) |
 
 ## Common Mistakes
