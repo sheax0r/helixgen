@@ -363,6 +363,11 @@ do not pass it, and you do not register anything first.
 - **The setlist must exist on the device.** If it doesn't, create it first:
   `helixgen device setlist create <name>`. The error names this verb too.
 - **Omit `--to`** to put the tone in the pool with no setlist reference.
+- **`default_setlist` preference.** When the user asks to copy a tone onto the
+  device without naming a setlist and `~/.helixgen/preferences.json` has
+  `default_setlist` set, use it as `--to` (say which setlist in one clause so
+  they can redirect). A setlist the user names this request always wins over the
+  preference; with neither, fall back to the pool (`--to` omitted).
 
 Removing and reordering are the same shape — name-addressed, one preset each:
 

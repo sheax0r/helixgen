@@ -15,7 +15,7 @@ Turn a tone description into a `.hsp` Helix Stadium preset that's ready to load 
 - User wants a starting point to A/B against a reference
 - User mentions a guitar/bass and a role (rhythm, lead, clean, pad, solo boost)
 
-When NOT to use: editing an existing `.hsp` (surgical edits — `helixgen patch` / the single-op verbs — see **Adjusting an existing tone** below); ingesting new blocks (`helixgen ingest`); answering "what blocks do I have?" — just run `helixgen list-blocks` directly without the rest of the workflow; **putting an authored preset onto the physical Helix over the LAN, or syncing a library to the device** — that's the `device` skill (install / sync / backup), which picks up where this skill's saved `.hsp` leaves off. (Device-mutating verbs auto-acquire machine-local advisory locks as of core 0.22.0 — the `device` skill's "Device locks" section is the model. This skill touches the device in exactly two places, both **offered to the user first, never automatic**: step 7d puts a referenced user IR on the Stadium, and step 9 level-matches against the hardware. Installing the preset itself is always the `device` skill's job.)
+When NOT to use: editing an existing `.hsp` (surgical edits — `helixgen patch` / the single-op verbs — see **Adjusting an existing tone** below); ingesting new blocks (`helixgen ingest`); answering "what blocks do I have?" — just run `helixgen list-blocks` directly without the rest of the workflow; **putting an authored preset onto the physical Helix over the LAN, or syncing a library to the device** — that's the `device` skill (install / sync / backup), which picks up where this skill's saved `.hsp` leaves off. (Device-mutating verbs auto-acquire machine-local advisory locks as of core 0.22.0 — the `device` skill's "Device locks" section is the model. This skill touches the device in exactly three places, each **offered to the user first, never automatic**: step 7d puts a referenced user IR on the Stadium, the post-authoring copy offer (below) puts the finished tone on a setlist, and step 9 level-matches against the hardware. Installing the preset itself is always the `device` skill's job.)
 
 ## Prerequisites
 
@@ -120,7 +120,33 @@ Then pick the path:
 
 Default to the **layered-snapshot preset** for "different sounds" — even when the user hasn't said they need instant mid-song switching — because it delivers every part in one file the player can recall live. Fall back to **multiple presets** (one `.hsp` per part, named `<song>-<part>`) only when the layered approach won't fit the budget: more than 2 amp+cab pairs needed, the lane would exceed 12 blocks, or you'd need more than 8 snapshots.
 
-#### 1b. Research the reference sound — REQUIRED for artist/song/specific-gear targets
+#### 1b. Show the tone plan — always
+
+Once the step-1 inputs are resolved (request, guitar, role(s), venue, research
+mode, setlist) and **before** the 1c research or the step-2 sketch, print a
+standardized banner of what this run will use, so a wrong default is caught
+before it costs a generate cycle. This is informational — it does **not** block;
+the user redirects by replying, consistent with silent defaults.
+
+```
+── Tone plan ──────────────────────────────────
+  Request:   lead in White Limo by Foo Fighters   (you)
+  Guitar:    ibanez-prestige                       (default_guitar)
+  Venue:     headphones                            (default_venue)
+  Research:  fresh build, no reuse                 (always_research_fresh)
+  Setlist:   Gigs — will offer to copy after save  (default_setlist)
+────────────────────────────────────────────────
+Generating now — say so to change any line.
+```
+
+- **Source tag** on each line: `(you)` = named inline this request (an inline
+  value always wins over the pref); `(<key>)` = from `preferences.json`;
+  `(first run)` = captured this run (was unset).
+- An **unset** key shows a fallback, never a blank: `Venue: (none set) —
+  behaving as before`, `Setlist: (none set) — saving to library only`,
+  `Research: per 1c (artist/song → researched)`.
+
+#### 1c. Research the reference sound — REQUIRED for artist/song/specific-gear targets
 
 When the target is a named artist, song, section, or specific piece of gear, **do web research before sketching the chain** (step 2). Don't rely on model memory alone — signature tones often hinge on one non-obvious detail (a specific pedal, an octave generator, an unusual amp pairing, a studio trick) that memory gets wrong or omits, and getting it wrong wastes the whole generation.
 
@@ -135,6 +161,14 @@ Use `WebSearch` / `WebFetch` (or dispatch a research subagent for deep cases). S
 State a one-line summary of what you found back to the user before committing to the chain, and **cite sources** (markdown links) so they can verify. Fold the findings into the chain sketch in step 2 and the IR/cab choice in step 3.
 
 **Skip research only when** there's nothing specific to research — a generic vibe target ("warm jazz clean", "thrash rhythm" with no artist) — or the user already named the exact gear/chain they want. When skipping, it's because the target is generic, not because you "probably know it."
+
+**`always_research_fresh` preference.** When `~/.helixgen/preferences.json` has
+`always_research_fresh: true`, do the research above without shortcutting and
+**never pause to offer reusing or adapting an existing library tone** — author
+the new tone fresh. (The carve-out still holds: a purely generic vibe target
+has nothing to research.) Unset or false → behave exactly as before. Learn it
+the first time the user says so ("research from scratch, ignore anything
+similar we have") and write it back confirm-first, per the setup skill's rule.
 
 ### 2. Sketch the chain in one line
 
@@ -691,7 +725,7 @@ If the user doesn't ask for snapshots, skip this section — omitting the field 
 
 ### 5.6. Auto-wire controls (footswitches + expression)
 
-By default, wire the chain for live use: give every toggle-able effect a footswitch and route any sweep-able pedal to an expression pedal. Shipping a preset with no live control is a miss, not a safe default. All of this is **research-overridable** — if step 1b turned up something that dictates a different set (e.g. "this tone only ever uses the one drive live, not the others"), follow the tone over the defaults below.
+By default, wire the chain for live use: give every toggle-able effect a footswitch and route any sweep-able pedal to an expression pedal. Shipping a preset with no live control is a miss, not a safe default. All of this is **research-overridable** — if step 1c turned up something that dictates a different set (e.g. "this tone only ever uses the one drive live, not the others"), follow the tone over the defaults below.
 
 **Footswitches — chain order, top row then bottom:**
 - Assign a **latching** footswitch to every drive/fuzz/boost, modulation, delay, reverb, and non-wah pitch/filter toggle, in signal-chain order. Walk the assignable switches in order: `FS1 → FS2 → FS3 → FS4 → FS5` (top row), then `FS7 → FS8 → FS9 → FS10 → FS11` (bottom row). **Skip `FS6` — it is the reserved MODE switch, not assignable** (and `FS12` is TAP/Tuner). This puts dirt near the low switches and time-based effects up top — the conventional live layout falls out for free.
@@ -816,7 +850,7 @@ Apply three forces, in order:
    highly-compressed rhythm may need a small trim.
 3. **Intended dynamics** (force 3, `volume_normalize_snapshots`), relative to the
    rhythm anchor: **lead/solo ~+2–3 dB** (to cut through), **crunch ~= rhythm**,
-   **clean = perceptually matched** (via force 2). When step-1b research reveals
+   **clean = perceptually matched** (via force 2). When step-1c research reveals
    the source's actual part-to-part dynamics, those override these conventions.
 
 **dB → param:** on a `Level` (dB) amp, an intended dB delta IS the value — add
@@ -844,7 +878,7 @@ is **the target guitar** passed to `generate --guitar <label>` (step 7),
 naming the tone and keying its variant:
 
 **(a) A user-named guitar always wins.** If the user named a specific guitar,
-use it. If research (1b) or the tone target suggests it's a poor fit, give
+use it. If research (1c) or the tone target suggests it's a poor fit, give
 **one** honest nudge — not an argument — e.g. "the EC-1000's scooped active EMGs
 will fight this vintage-crunch voicing — if you have it handy, the LP Jr's P-90
 nails it more directly" — then proceed with the guitar they asked for.
@@ -884,7 +918,7 @@ and the nudge check in (a)/(b)):
 | Prog/fusion clarity, pristine clean needing sparkle, technical lead | Coil-split humbucker: HB for gain, split for SC clarity | **Strandberg Boden Essential 6** (HSS, 5-way with splits) |
 | Classic rock, versatile hard rock, ambiguous mid-gain | Versatile HSH, bridge HB for gain | **Ibanez Prestige** (HSH, 5-way) |
 
-Research (1b) beats the table when it names the reference's actual pickup type — match that class first, the table is the fallback for a generic target. Only name a runner-up when the top two are a genuine toss-up (one clause: "or the Prestige if you want it tighter and less hairy").
+Research (1c) beats the table when it names the reference's actual pickup type — match that class first, the table is the fallback for a generic target. Only name a runner-up when the top two are a genuine toss-up (one clause: "or the Prestige if you want it tighter and less hairy").
 
 **Resolve controls, then translate into the selected guitar's real switch language.** Start from the tone-goal defaults:
 
@@ -983,7 +1017,7 @@ effectively the step-8 report, persisted so the tone stands alone without the
 chat:
 
 - **Title + target** — the tone name, the guitar it's voiced for, and what it's aiming at (artist/song/section/genre/feel). State the target guitar clearly near the top (omit it only when the tone is explicitly not guitar-specific — then say so)
-- **Reference notes & sources** — the key findings from step 1b research, with the source links (omit if research was skipped because the target was generic)
+- **Reference notes & sources** — the key findings from step 1c research, with the source links (omit if research was skipped because the target was generic)
 - **The chain** — one line per block: position, model, and the 2–3 settings that matter
 - **IRs referenced** — basenames, so the user knows what must be loaded on the device
 - **Snapshots** — one line each (only if the recipe has them)
@@ -1150,7 +1184,7 @@ Tell the user, in this order:
 3. **Levels** (from 5.7) — one line on the *intended* relative balance, e.g. `rhythm anchor; lead +~2 dB; clean bumped to match (fine-tune by ear)`. If normalization was skipped by preference, say `Levels: normalization off per preferences`.
 4. **Instrument** — `<guitar> — <one-clause why>` (skip the "why" if the user named the guitar themselves), then `Selector: <position> · Volume: <0–10> · Tone: <0–10>` in that guitar's real switch language, plus a one-clause note for any non-obvious move (roll-off, coil-split, pick attack)
 5. **Controls** (only if 5.6 wired any) — render every controller in **English (name + physical position)**, never a bare `FS#`: the footswitch map (`Footswitch 1 (top row, 1st from left) → Compulsive Drive`, …), the expression routing (`Expression Pedal 1 → wah Pedal`, …), and any toe-switch engage (`Expression pedal toe switch → Teardrop 310 Mono (bypass)`). Use `helixgen controllers` (or `--json`) for the exact strings. Conversely, if the **user** describes a switch in plain language, run it through the small-model controller-translation sub-agent (fed the `helixgen controllers --json` mapping) to get the canonical identifier before wiring it, and validate the result against the canonical set.
-6. **The file** — the `.hsp` in the tone library (`library/tones/<variant-slug>.hsp`), with its description authored into the tone metadata (step 7a; read it back with `helixgen describe "<tone>"`). *"Open Line 6's HX Edit, connect your device via USB, and import that file."* Per user preference, run `open -R "<path-to>/<variant-slug>.hsp"` so it's pre-selected in Finder. If the user instead wants it pushed **straight onto the Stadium over the LAN** (no HX Edit), hand off to the `device` skill — a live install is more involved than a file drop. Once it's on the device, offer the measured level-match (step 9).
+6. **The file** — the `.hsp` in the tone library (`library/tones/<variant-slug>.hsp`), with its description authored into the tone metadata (step 7a; read it back with `helixgen describe "<tone>"`). *"Open Line 6's HX Edit, connect your device via USB, and import that file."* Per user preference, run `open -R "<path-to>/<variant-slug>.hsp"` so it's pre-selected in Finder. If the user instead wants it pushed **straight onto the Stadium over the LAN** (no HX Edit), hand off to the `device` skill — a live install is more involved than a file drop. Once it's on the device, offer the measured level-match (step 9). **If `~/.helixgen/preferences.json` has `default_setlist` set,** offer the LAN copy to it here without making the user name the setlist — one line, yes/no: `Copy to "<default_setlist>" on your Stadium now?` (runs `device copy "<path>" --to "<default_setlist>"` via the `device` skill). The library save is already done, so a decline — or an unreachable device — leaves the `.hsp` in the library untouched; never copy automatically. An inline setlist the user named this request wins over `default_setlist`.
 7. **IRs** (only if the chain uses a user IR) — this is where step 7d's offer goes. If the user has not answered it yet, ask here: `Uses YA MRSH 412 T75 Mix 04 — want me to put it on your Stadium now? Otherwise it goes up when you install the preset.` If they already answered, report only what you actually observed — `already on your Stadium`, `uploaded just now`, or `will go up on install`. Never tell the user to import an IR by hand after a push reported success, and never promise the cab will sound — the push's "already" answer can be trusting (see 7d's wedge note).
 8. **Venue** (only if one applied) — one clause: `Venue: headphones — room IR, <footswitch the command reported>`.
 9. **One concrete tweak** they can try after loading (e.g. "if it's too dark, raise Treble to 0.65"; "for a thicker lead, push Tape Echo Mix to 0.25")
@@ -1647,7 +1681,7 @@ propagate it to the other venues' variants.
 | Snapshot referencing a block name that isn't in the path | `disable` / `params` only see blocks the path actually places; add the block to the path first (even if it'll be bypassed in some snapshots) |
 | Shipping a preset with no live control | By default wire toggle-able blocks to footswitches and sweep-able blocks to EXP (5.6) — don't ship silent presets unless the user asked for hands-off |
 | Using `Position` as the wah/expression sweep param | The real param is `Pedal` (float 0..1) on blocks like `Teardrop 310 Mono`; wah/expression blocks have no `Position` param (that name is the IR-cab mic knob) — always confirm with `show-block` (5.6) |
-| Building an artist/song tone from memory | Research the real rig from the web first (step 1b) — signature tones hinge on non-obvious details; cite sources |
+| Building an artist/song tone from memory | Research the real rig from the web first (step 1c) — signature tones hinge on non-obvious details; cite sources |
 | Generating a tone without a description | Author the tone metadata's `description_md` with `helixgen library doc` (step 7a) — there is no `.md` sidecar anymore; the write-up lives in the tone metadata |
 | Writing a companion `.md` next to the `.hsp` | Gone — descriptions live in `description_md` via `library doc` (per-variant notes → `notes_md`); read back with `helixgen describe` |
 | Naming a tone without its target guitar | Pass `--guitar <label>` so the display name/slug carry the guitar (`"$Artist - $Song - $Guitar"` / `"$Descriptor - $Guitar"`, step 5); omit it only when the tone is explicitly guitar-agnostic |

@@ -1355,3 +1355,33 @@ def test_tone_skill_has_venue_section() -> None:
 def test_tone_skill_has_no_doubling_guidance() -> None:
     s = (SKILLS_ROOT / "tone" / "SKILL.md").read_text()
     assert "Haas" not in s and "doubled preset" not in s
+
+
+def test_setup_skill_owns_tone_default_prefs() -> None:
+    text = (SKILLS_ROOT / "setup" / "SKILL.md").read_text()
+    assert "always_research_fresh" in text
+    assert "default_setlist" in text
+    # listed among the keys this skill owns, not just mentioned in passing
+    assert "Keys this skill owns" in text
+
+
+def test_tone_skill_documents_plan_banner_and_research_fresh() -> None:
+    text = (SKILLS_ROOT / "tone" / "SKILL.md").read_text()
+    assert "Tone plan" in text              # the banner header
+    assert "always_research_fresh" in text  # research-fresh handling
+    assert "default_setlist" in text        # post-authoring copy offer
+    # banner documents its source-tag convention (inline name beats pref)
+    assert "(you)" in text
+
+
+def test_device_skill_defaults_copy_to_default_setlist() -> None:
+    text = (SKILLS_ROOT / "device" / "SKILL.md").read_text()
+    assert "default_setlist" in text
+
+
+def test_tone_plan_banner_precedes_research() -> None:
+    # the banner must be shown before the 1b research spend, not after it
+    text = (SKILLS_ROOT / "tone" / "SKILL.md").read_text()
+    assert text.index("Show the tone plan") < text.index(
+        "Research the reference sound"
+    )
