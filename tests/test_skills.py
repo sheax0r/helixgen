@@ -1355,3 +1355,11 @@ def test_tone_skill_has_venue_section() -> None:
 def test_tone_skill_has_no_doubling_guidance() -> None:
     s = (SKILLS_ROOT / "tone" / "SKILL.md").read_text()
     assert "Haas" not in s and "doubled preset" not in s
+
+
+def test_setup_skill_owns_tone_default_prefs() -> None:
+    text = (SKILLS_ROOT / "setup" / "SKILL.md").read_text()
+    assert "always_research_fresh" in text
+    assert "default_setlist" in text
+    # listed among the keys this skill owns, not just mentioned in passing
+    assert "Keys this skill owns" in text

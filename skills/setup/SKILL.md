@@ -226,7 +226,9 @@ key: env var > file value > Claude-memory seed > built-in default.
   `user_device.md` if that memory exists; otherwise leave `device.model: null`
   (step 1 will ask). `guard_paid_irs_in_git` and `reveal_in_finder` seed `true`
   (matching the existing feedback-memory defaults); `favor_irs` seeds `true`
-  only if a "prefer IRs" feedback memory exists, else `false`. The user's
+  only if a "prefer IRs" feedback memory exists, else `false`. Leave
+  `always_research_fresh` and `default_setlist` unset (no guess — they're
+  learned from first use, per the Converge list). The user's
   guitars are **not** stored here — they live as guitar **profiles** under
   `library/guitars/` (see **Guitar profiles** below); scaffold those separately.
   Tell the user in one line: "Created `~/.helixgen/preferences.json` — edit it
@@ -277,6 +279,15 @@ say you did.
   venue applies to both mics (Hz; default **8000**, `null` disables). A seeded
   default, not a question: only revisit it if the user finds headphones tones
   too dark (raise) or still harsh (lower).
+- **`always_research_fresh`** — whether the user always wants a fresh,
+  researched build over adapting an existing library tone (bool; consumed by
+  the `tone` skill). Don't ask up front; learn it the first time the user says
+  so (e.g. "research from scratch, ignore anything similar we have"), write it
+  back confirm-first, silent thereafter. Unset means current behavior.
+- **`default_setlist`** — which setlist new tones land in on the Helix (string;
+  used by the `tone` skill's post-authoring copy offer and as the `device copy`
+  `--to` default). Learn it from the first time the user names a target
+  setlist, same confirm-first-then-silent write-back. Unset means no default.
 - **Anything destructive**: deleting stale device records, pruning IRs,
   running `library migrate` for real, overwriting a file that already has
   content.
@@ -290,8 +301,8 @@ Report gaps you did NOT act on as a short list, not as a queue of questions to
 work through one at a time.
 
 Keys this skill owns: `device.model`, `favor_irs`, `reveal_in_finder`,
-`guard_paid_irs_in_git`, `default_guitar`, `default_venue`, `headphones_highcut_hz`, and the `normalization` block
-(below). (`author` is consumed by the `tone` skill.) The user's guitars are no longer a preferences key — they are guitar
+`guard_paid_irs_in_git`, `default_guitar`, `default_venue`, `headphones_highcut_hz`, `always_research_fresh`, `default_setlist`, and the `normalization` block
+(below). (`author`, `always_research_fresh` and `default_setlist` are consumed by the `tone`/`device` skills.) The user's guitars are no longer a preferences key — they are guitar
 **profiles** under `library/guitars/` (see **Guitar profiles** below).
 `instruments` and `preset_output_dir` are **deprecated** (replaced by guitar
 profiles and the `library/tones/` default write location); if a loaded
