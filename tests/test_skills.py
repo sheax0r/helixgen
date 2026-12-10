@@ -1363,3 +1363,17 @@ def test_setup_skill_owns_tone_default_prefs() -> None:
     assert "default_setlist" in text
     # listed among the keys this skill owns, not just mentioned in passing
     assert "Keys this skill owns" in text
+
+
+def test_tone_skill_documents_plan_banner_and_research_fresh() -> None:
+    text = (SKILLS_ROOT / "tone" / "SKILL.md").read_text()
+    assert "Tone plan" in text              # the banner header
+    assert "always_research_fresh" in text  # research-fresh handling
+    assert "default_setlist" in text        # post-authoring copy offer
+    # banner documents its source-tag convention (inline name beats pref)
+    assert "(you)" in text
+
+
+def test_device_skill_defaults_copy_to_default_setlist() -> None:
+    text = (SKILLS_ROOT / "device" / "SKILL.md").read_text()
+    assert "default_setlist" in text

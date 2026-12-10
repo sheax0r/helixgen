@@ -15,7 +15,7 @@ Turn a tone description into a `.hsp` Helix Stadium preset that's ready to load 
 - User wants a starting point to A/B against a reference
 - User mentions a guitar/bass and a role (rhythm, lead, clean, pad, solo boost)
 
-When NOT to use: editing an existing `.hsp` (surgical edits — `helixgen patch` / the single-op verbs — see **Adjusting an existing tone** below); ingesting new blocks (`helixgen ingest`); answering "what blocks do I have?" — just run `helixgen list-blocks` directly without the rest of the workflow; **putting an authored preset onto the physical Helix over the LAN, or syncing a library to the device** — that's the `device` skill (install / sync / backup), which picks up where this skill's saved `.hsp` leaves off. (Device-mutating verbs auto-acquire machine-local advisory locks as of core 0.22.0 — the `device` skill's "Device locks" section is the model. This skill touches the device in exactly two places, both **offered to the user first, never automatic**: step 7d puts a referenced user IR on the Stadium, and step 9 level-matches against the hardware. Installing the preset itself is always the `device` skill's job.)
+When NOT to use: editing an existing `.hsp` (surgical edits — `helixgen patch` / the single-op verbs — see **Adjusting an existing tone** below); ingesting new blocks (`helixgen ingest`); answering "what blocks do I have?" — just run `helixgen list-blocks` directly without the rest of the workflow; **putting an authored preset onto the physical Helix over the LAN, or syncing a library to the device** — that's the `device` skill (install / sync / backup), which picks up where this skill's saved `.hsp` leaves off. (Device-mutating verbs auto-acquire machine-local advisory locks as of core 0.22.0 — the `device` skill's "Device locks" section is the model. This skill touches the device in exactly three places, each **offered to the user first, never automatic**: step 7d puts a referenced user IR on the Stadium, the post-authoring copy offer (below) puts the finished tone on a setlist, and step 9 level-matches against the hardware. Installing the preset itself is always the `device` skill's job.)
 
 ## Prerequisites
 
@@ -135,6 +135,40 @@ Use `WebSearch` / `WebFetch` (or dispatch a research subagent for deep cases). S
 State a one-line summary of what you found back to the user before committing to the chain, and **cite sources** (markdown links) so they can verify. Fold the findings into the chain sketch in step 2 and the IR/cab choice in step 3.
 
 **Skip research only when** there's nothing specific to research — a generic vibe target ("warm jazz clean", "thrash rhythm" with no artist) — or the user already named the exact gear/chain they want. When skipping, it's because the target is generic, not because you "probably know it."
+
+**`always_research_fresh` preference.** When `~/.helixgen/preferences.json` has
+`always_research_fresh: true`, do the research above without shortcutting and
+**never pause to offer reusing or adapting an existing library tone** — author
+the new tone fresh. (The carve-out still holds: a purely generic vibe target
+has nothing to research.) Unset or false → behave exactly as before. Learn it
+the first time the user says so ("research from scratch, ignore anything
+similar we have") and write it back confirm-first, per the setup skill's rule.
+
+#### 1c. Show the tone plan — always
+
+Once the step-1 inputs are resolved (request, guitar, role(s), venue, research
+mode, setlist) and **before** the 1b research or the step-2 sketch, print a
+standardized banner of what this run will use, so a wrong default is caught
+before it costs a generate cycle. This is informational — it does **not** block;
+the user redirects by replying, consistent with silent defaults.
+
+```
+── Tone plan ──────────────────────────────────
+  Request:   lead in White Limo by Foo Fighters   (you)
+  Guitar:    ibanez-prestige                       (default_guitar)
+  Venue:     headphones                            (default_venue)
+  Research:  fresh build, no reuse                 (always_research_fresh)
+  Setlist:   Gigs — will offer to copy after save  (default_setlist)
+────────────────────────────────────────────────
+Generating now — say so to change any line.
+```
+
+- **Source tag** on each line: `(you)` = named inline this request (an inline
+  value always wins over the pref); `(<key>)` = from `preferences.json`;
+  `(first run)` = captured this run (was unset).
+- An **unset** key shows a fallback, never a blank: `Venue: (none set) —
+  behaving as before`, `Setlist: (none set) — saving to library only`,
+  `Research: per 1b (artist/song → researched)`.
 
 ### 2. Sketch the chain in one line
 
@@ -1150,7 +1184,7 @@ Tell the user, in this order:
 3. **Levels** (from 5.7) — one line on the *intended* relative balance, e.g. `rhythm anchor; lead +~2 dB; clean bumped to match (fine-tune by ear)`. If normalization was skipped by preference, say `Levels: normalization off per preferences`.
 4. **Instrument** — `<guitar> — <one-clause why>` (skip the "why" if the user named the guitar themselves), then `Selector: <position> · Volume: <0–10> · Tone: <0–10>` in that guitar's real switch language, plus a one-clause note for any non-obvious move (roll-off, coil-split, pick attack)
 5. **Controls** (only if 5.6 wired any) — render every controller in **English (name + physical position)**, never a bare `FS#`: the footswitch map (`Footswitch 1 (top row, 1st from left) → Compulsive Drive`, …), the expression routing (`Expression Pedal 1 → wah Pedal`, …), and any toe-switch engage (`Expression pedal toe switch → Teardrop 310 Mono (bypass)`). Use `helixgen controllers` (or `--json`) for the exact strings. Conversely, if the **user** describes a switch in plain language, run it through the small-model controller-translation sub-agent (fed the `helixgen controllers --json` mapping) to get the canonical identifier before wiring it, and validate the result against the canonical set.
-6. **The file** — the `.hsp` in the tone library (`library/tones/<variant-slug>.hsp`), with its description authored into the tone metadata (step 7a; read it back with `helixgen describe "<tone>"`). *"Open Line 6's HX Edit, connect your device via USB, and import that file."* Per user preference, run `open -R "<path-to>/<variant-slug>.hsp"` so it's pre-selected in Finder. If the user instead wants it pushed **straight onto the Stadium over the LAN** (no HX Edit), hand off to the `device` skill — a live install is more involved than a file drop. Once it's on the device, offer the measured level-match (step 9).
+6. **The file** — the `.hsp` in the tone library (`library/tones/<variant-slug>.hsp`), with its description authored into the tone metadata (step 7a; read it back with `helixgen describe "<tone>"`). *"Open Line 6's HX Edit, connect your device via USB, and import that file."* Per user preference, run `open -R "<path-to>/<variant-slug>.hsp"` so it's pre-selected in Finder. If the user instead wants it pushed **straight onto the Stadium over the LAN** (no HX Edit), hand off to the `device` skill — a live install is more involved than a file drop. Once it's on the device, offer the measured level-match (step 9). **If `~/.helixgen/preferences.json` has `default_setlist` set,** offer the LAN copy to it here without making the user name the setlist — one line, yes/no: `Copy to "<default_setlist>" on your Stadium now?` (runs `device copy "<path>" --to "<default_setlist>"` via the `device` skill). The library save is already done, so a decline — or an unreachable device — leaves the `.hsp` in the library untouched; never copy automatically. An inline setlist the user named this request wins over `default_setlist`.
 7. **IRs** (only if the chain uses a user IR) — this is where step 7d's offer goes. If the user has not answered it yet, ask here: `Uses YA MRSH 412 T75 Mix 04 — want me to put it on your Stadium now? Otherwise it goes up when you install the preset.` If they already answered, report only what you actually observed — `already on your Stadium`, `uploaded just now`, or `will go up on install`. Never tell the user to import an IR by hand after a push reported success, and never promise the cab will sound — the push's "already" answer can be trusting (see 7d's wedge note).
 8. **Venue** (only if one applied) — one clause: `Venue: headphones — room IR, <footswitch the command reported>`.
 9. **One concrete tweak** they can try after loading (e.g. "if it's too dark, raise Treble to 0.65"; "for a thicker lead, push Tape Echo Mix to 0.25")
