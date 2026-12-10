@@ -1377,3 +1377,11 @@ def test_tone_skill_documents_plan_banner_and_research_fresh() -> None:
 def test_device_skill_defaults_copy_to_default_setlist() -> None:
     text = (SKILLS_ROOT / "device" / "SKILL.md").read_text()
     assert "default_setlist" in text
+
+
+def test_tone_plan_banner_precedes_research() -> None:
+    # the banner must be shown before the 1b research spend, not after it
+    text = (SKILLS_ROOT / "tone" / "SKILL.md").read_text()
+    assert text.index("Show the tone plan") < text.index(
+        "Research the reference sound"
+    )

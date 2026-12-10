@@ -120,7 +120,33 @@ Then pick the path:
 
 Default to the **layered-snapshot preset** for "different sounds" — even when the user hasn't said they need instant mid-song switching — because it delivers every part in one file the player can recall live. Fall back to **multiple presets** (one `.hsp` per part, named `<song>-<part>`) only when the layered approach won't fit the budget: more than 2 amp+cab pairs needed, the lane would exceed 12 blocks, or you'd need more than 8 snapshots.
 
-#### 1b. Research the reference sound — REQUIRED for artist/song/specific-gear targets
+#### 1b. Show the tone plan — always
+
+Once the step-1 inputs are resolved (request, guitar, role(s), venue, research
+mode, setlist) and **before** the 1c research or the step-2 sketch, print a
+standardized banner of what this run will use, so a wrong default is caught
+before it costs a generate cycle. This is informational — it does **not** block;
+the user redirects by replying, consistent with silent defaults.
+
+```
+── Tone plan ──────────────────────────────────
+  Request:   lead in White Limo by Foo Fighters   (you)
+  Guitar:    ibanez-prestige                       (default_guitar)
+  Venue:     headphones                            (default_venue)
+  Research:  fresh build, no reuse                 (always_research_fresh)
+  Setlist:   Gigs — will offer to copy after save  (default_setlist)
+────────────────────────────────────────────────
+Generating now — say so to change any line.
+```
+
+- **Source tag** on each line: `(you)` = named inline this request (an inline
+  value always wins over the pref); `(<key>)` = from `preferences.json`;
+  `(first run)` = captured this run (was unset).
+- An **unset** key shows a fallback, never a blank: `Venue: (none set) —
+  behaving as before`, `Setlist: (none set) — saving to library only`,
+  `Research: per 1c (artist/song → researched)`.
+
+#### 1c. Research the reference sound — REQUIRED for artist/song/specific-gear targets
 
 When the target is a named artist, song, section, or specific piece of gear, **do web research before sketching the chain** (step 2). Don't rely on model memory alone — signature tones often hinge on one non-obvious detail (a specific pedal, an octave generator, an unusual amp pairing, a studio trick) that memory gets wrong or omits, and getting it wrong wastes the whole generation.
 
@@ -143,32 +169,6 @@ the new tone fresh. (The carve-out still holds: a purely generic vibe target
 has nothing to research.) Unset or false → behave exactly as before. Learn it
 the first time the user says so ("research from scratch, ignore anything
 similar we have") and write it back confirm-first, per the setup skill's rule.
-
-#### 1c. Show the tone plan — always
-
-Once the step-1 inputs are resolved (request, guitar, role(s), venue, research
-mode, setlist) and **before** the 1b research or the step-2 sketch, print a
-standardized banner of what this run will use, so a wrong default is caught
-before it costs a generate cycle. This is informational — it does **not** block;
-the user redirects by replying, consistent with silent defaults.
-
-```
-── Tone plan ──────────────────────────────────
-  Request:   lead in White Limo by Foo Fighters   (you)
-  Guitar:    ibanez-prestige                       (default_guitar)
-  Venue:     headphones                            (default_venue)
-  Research:  fresh build, no reuse                 (always_research_fresh)
-  Setlist:   Gigs — will offer to copy after save  (default_setlist)
-────────────────────────────────────────────────
-Generating now — say so to change any line.
-```
-
-- **Source tag** on each line: `(you)` = named inline this request (an inline
-  value always wins over the pref); `(<key>)` = from `preferences.json`;
-  `(first run)` = captured this run (was unset).
-- An **unset** key shows a fallback, never a blank: `Venue: (none set) —
-  behaving as before`, `Setlist: (none set) — saving to library only`,
-  `Research: per 1b (artist/song → researched)`.
 
 ### 2. Sketch the chain in one line
 
@@ -725,7 +725,7 @@ If the user doesn't ask for snapshots, skip this section — omitting the field 
 
 ### 5.6. Auto-wire controls (footswitches + expression)
 
-By default, wire the chain for live use: give every toggle-able effect a footswitch and route any sweep-able pedal to an expression pedal. Shipping a preset with no live control is a miss, not a safe default. All of this is **research-overridable** — if step 1b turned up something that dictates a different set (e.g. "this tone only ever uses the one drive live, not the others"), follow the tone over the defaults below.
+By default, wire the chain for live use: give every toggle-able effect a footswitch and route any sweep-able pedal to an expression pedal. Shipping a preset with no live control is a miss, not a safe default. All of this is **research-overridable** — if step 1c turned up something that dictates a different set (e.g. "this tone only ever uses the one drive live, not the others"), follow the tone over the defaults below.
 
 **Footswitches — chain order, top row then bottom:**
 - Assign a **latching** footswitch to every drive/fuzz/boost, modulation, delay, reverb, and non-wah pitch/filter toggle, in signal-chain order. Walk the assignable switches in order: `FS1 → FS2 → FS3 → FS4 → FS5` (top row), then `FS7 → FS8 → FS9 → FS10 → FS11` (bottom row). **Skip `FS6` — it is the reserved MODE switch, not assignable** (and `FS12` is TAP/Tuner). This puts dirt near the low switches and time-based effects up top — the conventional live layout falls out for free.
@@ -850,7 +850,7 @@ Apply three forces, in order:
    highly-compressed rhythm may need a small trim.
 3. **Intended dynamics** (force 3, `volume_normalize_snapshots`), relative to the
    rhythm anchor: **lead/solo ~+2–3 dB** (to cut through), **crunch ~= rhythm**,
-   **clean = perceptually matched** (via force 2). When step-1b research reveals
+   **clean = perceptually matched** (via force 2). When step-1c research reveals
    the source's actual part-to-part dynamics, those override these conventions.
 
 **dB → param:** on a `Level` (dB) amp, an intended dB delta IS the value — add
@@ -878,7 +878,7 @@ is **the target guitar** passed to `generate --guitar <label>` (step 7),
 naming the tone and keying its variant:
 
 **(a) A user-named guitar always wins.** If the user named a specific guitar,
-use it. If research (1b) or the tone target suggests it's a poor fit, give
+use it. If research (1c) or the tone target suggests it's a poor fit, give
 **one** honest nudge — not an argument — e.g. "the EC-1000's scooped active EMGs
 will fight this vintage-crunch voicing — if you have it handy, the LP Jr's P-90
 nails it more directly" — then proceed with the guitar they asked for.
@@ -918,7 +918,7 @@ and the nudge check in (a)/(b)):
 | Prog/fusion clarity, pristine clean needing sparkle, technical lead | Coil-split humbucker: HB for gain, split for SC clarity | **Strandberg Boden Essential 6** (HSS, 5-way with splits) |
 | Classic rock, versatile hard rock, ambiguous mid-gain | Versatile HSH, bridge HB for gain | **Ibanez Prestige** (HSH, 5-way) |
 
-Research (1b) beats the table when it names the reference's actual pickup type — match that class first, the table is the fallback for a generic target. Only name a runner-up when the top two are a genuine toss-up (one clause: "or the Prestige if you want it tighter and less hairy").
+Research (1c) beats the table when it names the reference's actual pickup type — match that class first, the table is the fallback for a generic target. Only name a runner-up when the top two are a genuine toss-up (one clause: "or the Prestige if you want it tighter and less hairy").
 
 **Resolve controls, then translate into the selected guitar's real switch language.** Start from the tone-goal defaults:
 
@@ -1017,7 +1017,7 @@ effectively the step-8 report, persisted so the tone stands alone without the
 chat:
 
 - **Title + target** — the tone name, the guitar it's voiced for, and what it's aiming at (artist/song/section/genre/feel). State the target guitar clearly near the top (omit it only when the tone is explicitly not guitar-specific — then say so)
-- **Reference notes & sources** — the key findings from step 1b research, with the source links (omit if research was skipped because the target was generic)
+- **Reference notes & sources** — the key findings from step 1c research, with the source links (omit if research was skipped because the target was generic)
 - **The chain** — one line per block: position, model, and the 2–3 settings that matter
 - **IRs referenced** — basenames, so the user knows what must be loaded on the device
 - **Snapshots** — one line each (only if the recipe has them)
@@ -1681,7 +1681,7 @@ propagate it to the other venues' variants.
 | Snapshot referencing a block name that isn't in the path | `disable` / `params` only see blocks the path actually places; add the block to the path first (even if it'll be bypassed in some snapshots) |
 | Shipping a preset with no live control | By default wire toggle-able blocks to footswitches and sweep-able blocks to EXP (5.6) — don't ship silent presets unless the user asked for hands-off |
 | Using `Position` as the wah/expression sweep param | The real param is `Pedal` (float 0..1) on blocks like `Teardrop 310 Mono`; wah/expression blocks have no `Position` param (that name is the IR-cab mic knob) — always confirm with `show-block` (5.6) |
-| Building an artist/song tone from memory | Research the real rig from the web first (step 1b) — signature tones hinge on non-obvious details; cite sources |
+| Building an artist/song tone from memory | Research the real rig from the web first (step 1c) — signature tones hinge on non-obvious details; cite sources |
 | Generating a tone without a description | Author the tone metadata's `description_md` with `helixgen library doc` (step 7a) — there is no `.md` sidecar anymore; the write-up lives in the tone metadata |
 | Writing a companion `.md` next to the `.hsp` | Gone — descriptions live in `description_md` via `library doc` (per-variant notes → `notes_md`); read back with `helixgen describe` |
 | Naming a tone without its target guitar | Pass `--guitar <label>` so the display name/slug carry the guitar (`"$Artist - $Song - $Guitar"` / `"$Descriptor - $Guitar"`, step 5); omit it only when the tone is explicitly guitar-agnostic |
