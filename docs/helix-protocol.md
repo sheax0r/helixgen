@@ -261,7 +261,8 @@ block's identity.
 | `cid_` | content id of this block instance |
 | `enbl` | enabled (`0`/`1`) |
 | `favo` | favorite flag |
-| `hasb` | bool |
+| `hasb` | bool — the block carries a branch pointer |
+| `bblk` / `bflw` | split/join branch pointer: grid slot (`14 + column`) and the flow it is in (its own) |
 | `hrns` | **harness** dict (8 keys — routing/DSP wiring, the device analogue of helixgen's `raw.harness`) |
 | `id__` | block instance id |
 | `mdls` | **models list** (usually length 1 — the block's model instance) |
@@ -435,6 +436,8 @@ msgpack map.
 | **MODEL SET** | `/ModelSet` | `,iiiii` → `[cmd, dsp, grid_slot, subpos, modelId]` | edit-buffer update (echo `/setModelWithMID`) | Places/replaces a model. Args **decoded 2026-07-14** (e.g. `[117, 0, 4, 0, 70]`); the block coordinate is the **grid slot** (2026-07-15 erratum, same as PARAM SET — the capture's `4` was a contiguous chain where slot == `(blks_key−1)/2`); `modelId` is the **numeric** model id from the model defs (§8). A model swap **cascades**: `/setBlockEnable`, `/setBlockFavorite`, `/assignSnapshotBypass`, `/attachBlockBypassControllerWithBlob` (a `lrtcpgsm` blob), `/setControllerSource`+`/setSourceEnable`, and a batch of `/setPropertyValue` param defaults for the new model — replay these for a faithful live swap. |
 | **SNAPSHOT NAME** | `/SetSnapshotName` | `,iis` → `[reqid, snapshotIndex, "Name"]` | `/status` | Renames snapshot `snapshotIndex` (0–7). |
 | **SNAPSHOT COLOUR** | `/SnapshotColorSet` | `,iii` → `[reqid, snapshotIndex, colr]` | `/status` | **Decoded 2026-11-23 by device probing.** Sets snapshot `snapshotIndex`'s colour; `colr` is an int index into the shared preset-colour palette (`maintenance.PRESET_COLORS`), the same `colr` the snapshot carries in `cg__.entt.snps[].colr`. The device RPC is the CamelCase `/SnapshotColorSet` — the app-internal `/setSnapshotColor` answers `NOT known`. HW-verified: the stored `colr` reflects the written value (restored after). Reply `/status` only, no 2001 colour echo documented, so a caller that needs it reflected re-reads the buffer. |
+| **SNAPSHOT PARAM ASSIGN** | `/assignSnapParam` | `,iiiiif` → `[reqid, dsp, grid_slot, sub, paramId, value]` | `/status [reqid, allocatedTargetId, 0]` (echo `/assignSnapshotParam` with the target id appended) | **Captured 2026-11-23 (frida app-MITM of the Debug app), hgc-0g0.2.** Turns per-snapshot control ON for a param: the device seeds `value` (the param's current stored value) into every snapshot's `tamv`, allocates a `cg__.entt.trgs` target (`type 2`), adds it to `ctm_.stid`, and **returns the new target id in `/status` field 2** (NOT a status code — the reply is overloaded; success is a `/status` vs `/error`). `dsp`/`grid_slot`/`sub`/`paramId` = the standard PARAM SET address. The device-internal names (`/assignSnapshotParam` as a command, `/getSnapshotTargets`, …) answer `NOT known`. See `docs/superpowers/specs/2026-11-23-snapshot-param-control-re-findings.md`. |
+| **SNAPSHOT TARGET REMOVE** | `/removeSnapshotTarget` | `,ii` → `[reqid, targetId]` | `/status` (echo `/removeSnapshotTarget [seq, reqid, targetId]`) | **Byte-framing pinned 2026-11-23** (also seen standalone in the ModelSet cascade). Turns per-snapshot control OFF for the param/block the target belongs to. `targetId` is the `cg__.entt.trgs[].id__` — resolve it from the buffer: a param's target has `eID_ == 28*dsp + grid_slot`, `pid_ == paramId`, `type == 2`, and is in `ctm_.stid` (`HelixClient.snapshot_param_target`). |
 | **EDIT BUFFER GET** | `/EditBufferStateGet` | `(reqid:i)` | `/getEditBufferState` → `[reqid, len:h, blob:b]` where blob = `_sbepgsm…` | Pulls the entire current edit buffer as the dialect-B blob (§4). `len` is an int64 (`h`) byte count. |
 
 ### Structural edits — `/doAgenda` op-transactions (2026-11-22 capture)
@@ -446,8 +449,18 @@ grid. This **corrects the 2026-11-21 passive spike**, which read the device's
 
 - **There is no live whole-buffer SET verb.** The app never sends a whole
   `_sbepgsm`; every name/arity probe for a write-twin of `/EditBufferStateGet`
-  answers `/error`. `/error` means *unknown verb* — the device tolerates a bogus
-  extra arg on a *known* verb, so it is not an arity complaint.
+  answers `/error`. But dispatch is keyed on **(address + argument signature)**,
+  not address alone: an *extra* arg on a known verb is tolerated, yet a *wrong*
+  (especially shorter) signature is rejected with the **identical** `Msg dispatch
+  failed: /<addr> is NOT known!!!` as a genuinely unknown address. Proven live
+  (Stadium XL fw 1.4.1, 2026-11-23): `/GetContentRef`, `/PropertyValueGet` and
+  `/GetContainerContents` each **answer** under their correct signature but return
+  "NOT known" when sent reqid-only (one int). Consequence: the "`/error` = unknown
+  verb" error-probe is valid **only when the correct signature is sent**, so it
+  **cannot** discover undocumented verbs by blind name probing — Frida capture
+  (which observes address + signature + payload together) stays the only reliable
+  command-discovery path. Full evidence: `sheax0r/helixgen` PR #101
+  `docs/superpowers/specs/2026-11-23-undocumented-ops-discovery-findings.md`.
 - **Topology changes are one transaction:**
   `/doAgenda [agenda_id:int, ops:<msgpack list of op maps>]`. The device applies
   it and echoes `/setEditBuffer` (the whole new buffer) on 2001 with **no
@@ -564,7 +577,7 @@ is the stream to follow for live tracking — polling `/EditBufferStateGet` is
 
 | Address | Args | Meaning |
 |---|---|---|
-| `/setParamValue` | `[origin, seq, path, grid_slot, snap, pid, value]` | One param changed. `value` is in raw units and typed like the param: `f`, `i`, or — for a bool — the OSC `T`/`F` tag in the last position (`,iiiiiiT`), which carries no payload (`HelixSubscriber` hands it over as `True`/`False`). Captured 2026-10-28, re-confirmed 2026-11-12/13: `[78129, 1005, 0, 2, 0, 2, 0.55]`. A write to a snapshot-assigned param is additionally announced with `/setSnapshotValue`. |
+| `/setParamValue` | `[origin, seq, path, grid_slot, sub, pid, value]` | One param changed. `value` is in raw units and typed like the param: `f`, `i`, or — for a bool — the OSC `T`/`F` tag in the last position (`,iiiiiiT`), which carries no payload (`HelixSubscriber` hands it over as `True`/`False`). Field 4 is the model **sub-position**, NOT the active snapshot — HW-confirmed 2026-11-25: a 1st-cab (sub=0) write echoes `sub=0` on snapshots 0/2/5 alike, while a dual-cab 2nd-cab (sub=1) write echoes `sub=1`; `decode_event` drops `sub!=0` echoes (the 2nd cab rides the scparam path). Captured 2026-10-28, re-confirmed 2026-11-12/13: `[78129, 1005, 0, 2, 0, 2, 0.55]`. A write to a snapshot-assigned param is additionally announced with `/setSnapshotValue` (not yet decoded — a known minor snapshot-sync gap). |
 | `/setBlockEnable` | `[origin, seq, path, grid_slot, enable]` | A block was bypassed/enabled. Confirmed 2026-11-12: `[12593, 1004, 0, 2, 1]`. |
 | `/activateSnapshot` | `[origin, seq, index]` | The active snapshot changed (followed by `/setBatchedParamVals`, the batch of values the recall applied). |
 | `/setEditBuffer` | `[origin, seq, <_sbepgsm blob>]` | The WHOLE new live buffer — sent when a preset is loaded (then `/loadContentRef` follows) **and** as the echo of a `/doAgenda` structural edit (no `/loadContentRef`; see *Structural edits*). The blob is decodable exactly like the `/EditBufferStateGet` reply — a preset switch needs no read. |
@@ -663,13 +676,26 @@ value, not a bare scalar:
 
 Bands `lowcut`(0) `lowshelf`(1) `low`(2) `mid`(3) `high`(4) `highshelf`(5)
 `highcut`(6); param→slot `enable`=1 `freq`=2 `gain`=3 `q`=4 `slope`=5; output
-level = key `dsp.globaleq.<out>.level` slot 3. A full-EQ snapshot is key
-`globals.eq`. **Write-only over the network** — `/PropertyValueGet` returns an
-empty blob for `dsp.globaleq.*` (the app reads EQ state from the connect-time
-sync). Shipped as `device globaleq list|set`; codec
-`src/helixgen/device/globaleq.py`, hardware-validated 2026-07-14.
+level = key `dsp.globaleq.<out>.level` slot 3. **Band writes are write-only over
+the network** — `/PropertyValueGet` returns an empty blob for `dsp.globaleq.*`
+(and `globals.eq` is undefined on fw 1.4.1). Shipped as `device globaleq
+list|set`; codec `src/helixgen/device/globaleq.py`, hardware-validated 2026-07-14.
 
-### Matrix Mixer (per-output monitor mix) — RE spike, per-channel plane capture-pending
+**READ-BACK (corrected 2026-11-23, Stadium XL fw 1.4.1):** the full Global EQ
+state *is* readable — not via `dsp.globaleq.*` / `globals.eq`, but via the plain
+**`global.eq.sync`** property (`type:"v"`). Its decoded value is a 4CC-keyed
+nested map, one block per output keyed `_qtr`/`_xlr`/`_pho` (+ `anyl`/`post`
+scalars); each block `{drty, enab(master 0/1), eqbs:[7 bands], olvl:{parm:3,valu},
+out_}`; each band `{band:index, para:[{parm,valu}]}` (same slot ids as the write
+path). Decoder: `globaleq.decode_sync` → `client.get_globaleq_state`. **It is a
+STATIC connect-time snapshot:** `set_globaleq` band/level writes ack `/success 0`
+(land audibly) yet never appear in `global.eq.sync`, same connection or after
+reconnect — so it seeds UI honestly but does not mirror live edits. The one truly
+live Global-EQ read/write is each output's **master enable**,
+`global.eq.{qtr,xlr,phones}.enable` (plain `i` Off/On property) — note the long
+`phones` spelling vs the codec's `pho` output key.
+
+### Matrix Mixer (per-output monitor mix) — READABLE as `server.mixer.state`
 
 The **Matrix Mixer** is the Stadium's **device-global, per-physical-output
 monitor mix** (one layer each for 1/4"/XLR/Phones), mixing **non-preset** sources
@@ -690,36 +716,54 @@ write path. Full RE findings + the `device matrix` verb design:
 | `global.out.groundlift.xlr`, `global.out.src.reamp.u7`/`.u8` | XLR ground lift; reamp send sources |
 | `global.midi.matrix.ch.{qtr,xlr,phones}` | the MIDI **channel** each output's Matrix layer listens on for CC remote control |
 
-**NOT a property — HW-confirmed (Stadium XL fw 1.4.1, 2026-11-22).** A live
-`/MatchingPropertyDefinitionsGet` glob of the **device's own** catalog (457 defs
-total) returned **zero** matrix per-channel keys — `dsp.matrix*` → 0, `dsp.out*`
-→ 0, `*.pan`/`*.solo`/`*.fader` → 0, `*.mute` → only global `hal.audio.mute`,
-`*matrix*` → only the three `global.midi.matrix.ch.*`. So the per-strip
-Level/Pan/Mute/Solo is **not a device property** (ruling out a Global-EQ-style
-`/PropertyValueSet` codec). Two hypotheses remain (see the spec §3):
+**READABLE over the LAN — HW-decoded (Stadium XL fw 1.4.1, 2026-11-22).** The
+whole monitor mix is a single **`type:"v"` property, `server.mixer.state`**, read
+with `/PropertyValueGet` like any Global Setting (it is in the device's catalog —
+a `/MatchingPropertyDefinitionsGet "*mixer*"` returns exactly this one key). The
+earlier RE spike globbed per-strip dotted keys (`dsp.matrix*`, `*.pan`, `*.solo`)
+and concluded "not a property" — the plane is **not per-strip keys**, it is one
+`server.*` blob, which that glob set missed. Codec
+`src/helixgen/device/mixer.py`; `HelixClient.get_mixer_state()`.
 
-- **H2 (leading)** — a dedicated opcode family (like `/doAgenda` for topology).
-- **H3** — not echoed on the 2001 PUB stream → decode needs a Frida outbound
-  capture (`tools/hook_sockets.js`, as for `/doAgenda`).
+The value blob is the usual `lavppgsm` + msgpack `{key_, type, val_}`, but `val_`
+is a nested **4-char-code-keyed** map (uint32-packed ASCII keys, the dialect-B
+convention — decode like the `_sbepgsm` tags) rather than a scalar:
 
-**No editor-protocol surface — CONFIRMED with Frida 2026-11-22.** The desktop
-editor (retail **and** the re-signed Debug build) has **no global Matrix-Mixer
-screen** — all five nav views (Home / Librarian / Command Center / Global EQ /
-Song) + the output endpoint + the Window/Devices menus were checked; the only
-"Matrix" is the **per-preset Output block's destination** (route a path into the
-matrix; `/setParamValue`), not the monitor-mix faders. A **Frida** hook on the
-Debug app (`tools/frida_run.py` + `hook_sockets.js`, over USB/IPv6) was validated
-working — toggling a block bypass captured `SEND 2002 /BlockEnableSet` (+ the 2001
-`/setBlockEnable` echo and 2002 `/status` ack), and param edits `/ParamValueSet` —
-so the no-matrix-traffic result is a genuine **absence**, not a missed capture.
-Separately, a LAN `device watch` sees **none** of the app's writes at all: the
-app↔device link is USB, not mirrored on the LAN 2001 PUB (5 min of driving → 0 LAN
-2001 frames; qualifies the §6 "the desktop editor echoes on 2001" note, which
-holds only for a LAN or hardware change). **Net: the Matrix Mixer is a
-hardware-front-panel feature; `device matrix` is a won't-do via the editor
-protocol** (only a future app build that adds the screen, or hardware-panel RE,
-could change that). `helixgen` emits no matrix write; full findings + the deferred
-verb design in the spec.
+```
+val_ = { atto, lom_, lmix:{…one layer…}, lyrs:[ …one layer per output… ] }
+
+one layer = { out_:{dst_, name, vol_, mute}, mute, solo,
+              home:{chan:[strip×4], mix_:strip},   # the 4 Home paths + summary
+              song:{chan:[strip×8], mix_:strip},   # 8 Song tracks + summary
+              nxus:[strip×4], usbn, auxn, bt__, clik, cntn }  # source strips
+strip = { name, vol_(dB float), pan_, mute, solo, enbl(-1 on / 0 off/greyed), src_ }
+```
+
+`lyrs` holds the three per-output layers (`out_.name` = `1/4"` / `XLR` / `Phones`,
+`dst_` 1/2/3, each with its own output-master `vol_`); `lmix` is the **"Link Mix"**
+layer (`dst_` 0) shown when outputs are linked. HW-read values round-tripped
+against the device screen (1/4" master −18.6 dB, XLR −22.2 dB, Phones −5.5 dB;
+Song tracks `enbl:0` greyed with no song loaded). Golden blob
+`tests/fixtures/mixer/mixer_state.blob`.
+
+**Read-only shipped** — the device-live editor's Mixer pane (81v.8) renders this.
+The **write path is a confirmed NO-OP / hardware-front-panel-only** (probed
+2026-11-23, Stadium XL fw 1.4.1): a whole-blob `/PropertyValueSet
+server.mixer.state` (the read blob round-tripped through msgpack with one field
+mutated) **acks `/status [reqid, 0, 0]` but changes nothing** — a master output
+level, a source-strip level, with `ctx=0` and `ctx=3`, all read back unchanged;
+the original was restored byte-for-byte. The device treats `server.mixer.state`
+as a **read-only aggregate**. It is also the ONLY mixer key the device exposes
+(`/MatchingPropertyDefinitionsGet "server.mixer*"` / `"*mixer*"` return just
+`server.mixer.state` — no per-channel/per-output settable sub-key). Combined
+with the two 2026-11-22 findings that the desktop editor (retail + Debug) has no
+Matrix-Mixer screen, there is **no LAN write path** for the matrix mixer — it is
+a hardware-front-panel surface. Do not re-attempt a `/PropertyValueSet` write:
+the ack is meaningless. The adjacent output/routing/MIDI-channel governors
+(table above) stay the only matrix-side **writes**, via `device settings`.
+
+Prior framing kept for provenance in the spec (`2026-11-22-matrix-mixer-re-spike.md`),
+whose "not a property / won't-do" conclusion is **superseded** by this read.
 
 ### Telemetry: tuner & meters (2003 `/dspEvent`)
 
@@ -755,16 +799,70 @@ stream is always live regardless, so a network tuner needs no engage.
 
 ### Command Center, MIDI/XY controllers
 
-Decoded 2026-07-14 (see the findings spec §5–§7 for byte detail): Command Center
-uses `/attachCommandWithType` (2-byte-length-prefixed framing) →
-`/setCommandParamVal`; type families 1=Preset/Snapshot, 4=HotKey/Utility,
-6=MIDI (MIDI subtype via param idx1: 0=PC,1=CC,3=Note,2=MMC). MIDI controller
-assignment = `/attachParamController`/`/attachBlockBypassController` +
+Command Center command authoring was **captured on the wire 2026-11-23** (frida
+app-MITM; see `2026-11-23-command-authoring-re-findings.md`), superseding the
+2026-07-14 "2-byte-length-prefixed framing" sketch. The three opcodes:
+
+```
+/attachCommandWithType ,iiiiiiib [reqid, srcType, locl, ctxt, 0, family, subtype, blob=[]]
+      -> /attachCommandWithType   [reqid, slot, slot]   # the DEVICE allocates the slot
+/setCommandParamVal    ,iiii      [reqid, slot, pvlIndex, value]  -> /status [reqid, 0, 0]
+/removeCommand         ,ii        [reqid, slot]  -> /removeCommand [reqid, slot, 0]
+```
+
+`(srcType, locl, ctxt)` = `transcode._command_locl_ctxt_type` reordered to
+`(type, locl, ctxt)` (FS1 = `1,25,1`; Instant1 = `4,0,0`). `family` is the
+`cg__` `cmnd` `type`: **1=Preset/Snapshot, 6=MIDI** (Song/Looper/Utility/ExtAmp/
+HotKey uncaptured); `subtype` = the device MIDI func (0=PC/Bank, 1=CC, 2=Note,
+3=MMC — Note/MMC swapped vs `.hsp`). The 5th int is reserved (observed 0) and
+the attach blob is empty. `pvlIndex` is exactly `transcode._command_payload`'s
+pvl layout (wire-confirmed: subtype=1, channel=2, CC#=6, Value=7). The device
+appends the command and returns the new slot — the slot is an opaque handle for
+the other two opcodes. Implemented: `client.attach_command` /
+`set_command_param` / `remove_command`.
+MIDI controller assignment = `/attachParamController`/`/attachBlockBypassController` +
 `/ControllerMIDISourceAdd` (CC# is a BE uint16 at blob offset 12; no channel on
 the wire). XY zones activate via `/SetBatchedParamValues` (a 12-tuple
 `[dsp,block,sub,paramId,valueF64]` batch = the block's whole param set; no
 zone-index — the batch *is* the activation). Preset-side storage lives under
 `cg__.entt` (`srcs`/`cmnd`/`trgs`, `ctrl`/`ctm_`).
+
+**LOCAL (EXP pedal / footswitch) controller source — captured 2026-11-23**
+(frida app-MITM, hgc-r24; see
+`docs/superpowers/specs/2026-11-23-controller-source-create-re-findings.md`).
+Assigning a NON-MIDI source is the same `/attachParamController` (returns the
+`cid`) followed by **`/ControllerSourceSet [reqid, cid, source_type, locl,
+ctxt]`** then **`/CidBehaviorSet [reqid, cid, behv]`**. `source_type` = 1 for a
+local controller; `(locl, ctxt)` is the device source code — the SAME code
+`srcs[].locl/ctxt` carry and `transcode._controller_locl_ctxt` maps a `.hsp`
+source id to (EXP1 → `(42,0)`, FS1 → `(25,1)`, EXP1Toe → `(37,0)`). `behv` is
+`transcode._BEHV_INDEX` (2 = continuous for a pedal, 0 = latching for a
+footswitch). **The command `/ControllerSourceSet` only ever appears as the echo
+`/setControllerSource` in cascades — the echo spelling is NOT the command (it
+answers `NOT known`); and this family's 2002 *reply* also uses the echo
+spelling, not `/status`** (`/setControllerSource [reqid, cid, srcId]`,
+`/setCidBehavior [reqid, cid, behv, 0]`). Clear is `/removeControllerSource
+[reqid, cid]` then `/removeController [reqid, cid]` (both `/status`).
+
+**Footswitch/EXP → BLOCK BYPASS — captured 2026-11-24** (frida app-MITM,
+hgc-nxm; see
+`docs/superpowers/specs/2026-11-24-fs-bypass-assign-re-findings.md`). The app's
+right-click **Controller Assign** on a block (bypass → a Stomp switch) runs the
+**same** cascade as above, except the first op targets the block's *bypass*
+instead of a param — so it is **`/attachBlockBypassController [reqid, dsp,
+grid_slot, 1]`** (NOT `/attachParamController`): the block coordinate is the
+same `(dsp, grid_slot)` as PARAM SET, there is no param id, and the trailing
+`1` is the fixed bypass sub-index (a block has one bypass). Its 2002 reply is
+`[reqid, cid_, cid_]` — the device-allocated `cid` at **both** positions after
+the reqid (read `args[1]`; this is NOT `/attachParamController`'s `[reqid, cid_,
+status]`, so the trailing field is the id, not a 0-is-ok status). The 2001 echo
+of this op is the longer **`/attachBlockBypassControllerWithBlob`** (a block
+swap emits the same echo, see §MODEL SET). Then `/ControllerSourceSet` and
+`/CidBehaviorSet` as above (FS1 → `(25,1)`; **behv `0` = latching, `1` =
+momentary** — both wire-confirmed on the Latching/Momentary toggle). Clearing
+to "None" is `/removeControllerSource` then `/removeController` (both
+`/status [reqid, 0, 0]`). Implemented: `client.attach_block_bypass_controller`
+(source/behaviour/clear reuse the methods above).
 
 ### Connect-time / info commands
 
@@ -782,6 +880,15 @@ is **not** a usable command. Confirmed: `/ProductInfoGet` and
 `/getEditBufferState` returns `Msg dispatch failed: … is NOT known!!!`.
 **`/getCloneLockState` is the exception and is correct as written** — it is
 the *command* spelling; `/GetCloneLockState` is rejected.
+
+**`NOT known` has two causes.** The same `Msg dispatch failed: … is NOT known!!!`
+is returned both for a genuinely unknown address **and** for a *known* address
+sent with the wrong argument signature — dispatch is keyed on (address +
+signature); see the `/doAgenda` note in §6. The reply-vs-command findings above
+were each confirmed against the verb's correct signature, so they stand, but the
+error alone cannot distinguish an unknown verb from a signature mismatch — which
+is why blind name-probing cannot enumerate verbs and Frida capture does
+(2026-11-23).
 
 **UNVERIFIED / naming:** reply address names marked "-style" are inferred from
 the same convention and may differ in exact casing (the IR-path reply
@@ -1021,13 +1128,13 @@ footswitch/controller assignment commands are parameterised on the device.
   `/PropertyValueGet` with an **empty blob** — writes work (`device globaleq`),
   reads don't. The app sources EQ state from the connect-time sync; whether a
   bulk read exposes it is unexplored.
-- **Matrix Mixer per-channel plane.** The per-output monitor mix's per-strip
-  Level/Pan/Mute/Solo is **not in the property defs** and **not yet wire-decoded**
-  — see the "Matrix Mixer" subsection in §6 and
-  `docs/superpowers/specs/2026-11-22-matrix-mixer-re-spike.md` (H1/H2/H3 + the
-  read-only capture method + the `device matrix` verb design). The adjacent
-  output/routing/MIDI-channel keys (`global.out.*`, `global.midi.matrix.ch.*`) are
-  decoded and ship via `device settings`.
+- **Matrix Mixer WRITE path.** The per-output monitor mix is now **readable and
+  decoded** — `server.mixer.state`, see the "Matrix Mixer" subsection in §6 (the
+  earlier spike's "not a property" was wrong; it is one `server.*` blob, not
+  per-strip keys). Read-only ships (device-live Mixer pane). Still open: **writing**
+  it (`/PropertyValueSet server.mixer.state`) is unverified — no desktop-app write
+  to capture (hardware-panel surface), so it needs a Frida hardware-panel capture
+  or a scratch write + read-back verify before any write code ships.
 - **`.hss` filled-slot payload — RESOLVED 2026-07-15** (real non-empty export
   captured; `docs/superpowers/specs/2026-07-15-hss-and-cc-capture-findings.md`).
   A *filled* slot's manifest entry is `{"path":".N","type":"application/stadium-preset"}`
@@ -1042,27 +1149,26 @@ footswitch/controller assignment commands are parameterised on the device.
   strings/names, applying helixgen's ingest model-id translation first). Writing
   the actual bidirectional converter — including the still-open `hrns` /
   controller leaves — remains the main lift for full round-trip.
-  - **Cross-DSP branch wiring (USB-tap / Y split between the two DSP flows) —
-    round-trip PRESERVED 2026-10-28 (bead hgc-tj0).** A tap is recorded on the
-    SOURCE block as `hasb=True` with `bflw` naming the OTHER flow and `bblk` a
-    slot in it (observed on white-limo cid2037: flow0 input → `bflw=1 bblk=11`,
-    flow1 split → `bflw=0 bblk=0`, a mutual tap). The `.hsp` `branch` string is
-    a within-flow projection that cannot express this, so `to-hsp` now carries
-    the device's own pointer verbatim as a per-block `xbranch` key
-    (`{"flow": bflw, "bblk": bblk}`) and the forward transcoder re-emits it
-    byte-for-byte. `device to-hsp` of such a preset is now a FIXED POINT (was
-    NOT one — the input-node tap was dropped and the flow split re-pointed to a
-    dangling within-flow slot). Still open: SYNTHESIZING a cross-DSP tap from
-    scratch (a freshly authored `.hsp` with no `xbranch`) — unmodeled, and the
-    `bblk` convention for a within-flow split in flow 1 (local slot vs global
-    id) is untested on hardware.
+  - **`bblk` is a slot in its own flow — RESOLVED 2026-12-23 (fw 1.5.0).** On
+    all 60 factory presets, 36 of 37 split/join nodes carry
+    `bblk = 14 + column`, `bflw` = their own flow, in flow 1 as in flow 0 and
+    whatever `bmap` says (the 37th points one column left). It is not an
+    instance id and never exceeds 27. helixgen before 0.114.0 wrote
+    `28 * flow + slot`; given that off-grid 53 the device re-links the split to
+    flow 0's INPUT (`flow1 split → bflw=0 bblk=0`, `flow0 input → bflw=1
+    bblk=11`) and saves it. That pair, once documented here as a "mutual
+    cross-DSP tap" and preserved as `xbranch` (hgc-tj0), is damage: no factory
+    preset has it. `to-hsp` now drops it, an old `xbranch` key is ignored, and
+    a re-copy writes the native pointer.
 - **`/SavePresetWithCID` 4th arg `N`.** Meaning unknown (not the block count;
   editor sent `6`, `0` works byte-faithfully). Harmless but uncharacterised.
 - ~~**`/ModelSet` leading args.**~~ **Decoded 2026-07-14**:
   `[cmd, dsp, grid_slot, subpos, modelId]` (see §6 "Live device control";
   block coordinate corrected to the grid slot 2026-07-15).
-  (`/ParamValueSet`'s `[reqid, path, grid_slot, 0, paramId, value, -1]`
-  layout is also confirmed live, plus its read twin `/ParamValueGet`.)
+  (`/ParamValueSet`'s `[reqid, path, grid_slot, sub, paramId, value, -1]`
+  layout is also confirmed live, plus its read twin `/ParamValueGet`. The 4th
+  field is the model sub-position: `0` = primary; `1` writes a dual-cab 2nd cab's
+  param, HW-confirmed 2026-11-25 — see `HelixClient.set_param(sub=)`.)
 - **`/status` error codes.** For the `[reqid, code, n]` writes, only `code == 0`
   (OK) is confirmed; the non-zero error taxonomy is **still uncatalogued**, so
   do **not** treat a non-zero `code` as success there.

@@ -20,7 +20,7 @@ When NOT to use: editing an existing `.hsp` (surgical edits — `helixgen patch`
 ## Prerequisites
 
 - The `helixgen` CLI is installed (the `setup` skill provisions it:
-  `uv tool install 'helixgen[device]==0.113.0'` — isolated env, `helixgen`
+  `uv tool install 'helixgen[device]==0.114.0'` — isolated env, `helixgen`
   binary on PATH). If `helixgen --version` fails or prints a traceback, go
   run the setup skill's step 0 (a stale install may be shadowing the uv
   tool binary — invoke `"$(NO_COLOR=1 uv tool dir --bin)/helixgen"` by
@@ -486,6 +486,13 @@ ritually:
   `"dynamic"` (level-dependent routing). Balance the branches at the join:
   `{"join": {"params": {"B Level": -2.0}}}` — note the merge's master
   `"Level"` defaults to the device's +3 dB; set `"Level": 0.0` for unity.
+  **Leave `pos` off the branch (lane 1) blocks** — `generate` then places them
+  between the split and the join, where the Stadium editor expects them; an
+  explicit `pos` on any of them turns that off for the whole path.
+  A branch longer than the main lane between split and join pushes the join
+  and everything after it right, so count that width against the columns you
+  have (and the empty column 12 USB taps need). If stderr says `no room to
+  place the parallel branch`, the branch was left outside: shorten the path.
 - **Trails** — `"trails": true` is valid on delay, reverb, AND FX-Loop blocks.
 
 After generating, tweak these without re-authoring via a `helixgen patch`
@@ -1361,12 +1368,12 @@ energies (low/low_mid/mid/high_mid/high) you can map straight onto the moves
 above (e.g. a fat `high` band → a targeted EQ cut or a darker mic). **It needs the
 `[analyze]` extra, which is NOT in the plugin's default install** (the pin
 stays `helixgen[device]`) — if the user asks for audio metrics, reinstall
-once with `uv tool install --force 'helixgen[device,analyze]==0.113.0'`.
+once with `uv tool install --force 'helixgen[device,analyze]==0.114.0'`.
 The EXPERIMENTAL `--record N -o <out.wav>` path records the capture first
 from an audio input — e.g. the Stadium's USB return — via sounddevice
 before analyzing it; that additionally needs the `[capture]` extra (plus
 the PortAudio system library):
-`uv tool install --force 'helixgen[device,analyze,capture]==0.113.0'`.
+`uv tool install --force 'helixgen[device,analyze,capture]==0.114.0'`.
 The capture flags `--input`/`--rate`/`--channels` apply only to `--record` —
 passing any of them without `--record` is a **usage error** (0.27.0; they
 used to be silently ignored). Two measurement caveats (0.27.0): the WAV is
