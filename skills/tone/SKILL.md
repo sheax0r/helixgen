@@ -489,6 +489,10 @@ ritually:
   **Leave `pos` off the branch (lane 1) blocks** — `generate` then places them
   between the split and the join, where the Stadium editor expects them; an
   explicit `pos` on any of them turns that off for the whole path.
+  A branch longer than the main lane between split and join pushes the join
+  and everything after it right, so count that width against the columns you
+  have (and the empty column 12 USB taps need). If stderr says `no room to
+  place the parallel branch`, the branch was left outside: shorten the path.
 - **Trails** — `"trails": true` is valid on delay, reverb, AND FX-Loop blocks.
 
 After generating, tweak these without re-authoring via a `helixgen patch`
